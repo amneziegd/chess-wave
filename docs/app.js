@@ -4,6 +4,7 @@ import { BrowserEngine, cpToWinProb } from "./engine-bridge.js";
 const BOT_MOVE_DELAY_MS = 100;
 const ANIM_DURATION_MS = 120;
 const DRAG_THRESHOLD_PX = 6;
+const BOOK_MAX_PLY = 20;
 const FILES = "abcdefgh";
 const RANKS = "12345678";
 
@@ -40,6 +41,7 @@ const state = {
   markedSquares: new Set(),
   fenEvals: new Map(),
   moveTags: new Map(),
+  bookMap: {},
   generation: 0,
   botTimer: null,
   engine: null,
@@ -78,6 +80,26 @@ function initEngine() {
   }
 }
 
+async function loadOpeningBook() {
+  try {
+    const res = await fetch("./book.json");
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && typeof data === "object") {
+      state.bookMap = data;
+    }
+  } catch {
+    state.bookMap = {};
+  }
+}
+
+function isBookMove(fen, uci, ply) {
+  if (ply > BOOK_MAX_PLY) return false;
+  const key = fen.split(" ").slice(0, 4).join(" ");
+  const moves = state.bookMap[key];
+  return Array.isArray(moves) && moves.includes(uci);
+}
+
 function boardAtView(idx = state.viewIndex) {
   const b = new Chess();
   for (let i = 0; i < idx; i++) b.move(state.history[i].san);
@@ -107,7 +129,8 @@ function posToSq(clientX, clientY) {
   return FILES[f] + RANKS[r];
 }
 
-function classifyMove(mover, prevCp, afterCp, bestUci, uci) {
+function classifyMove(mover, prevCp, afterCp, bestUci, uci, beforeFen, ply) {
+  if (isBookMove(beforeFen, uci, ply)) return "Book";
   if (prevCp == null || afterCp == null) return "Good";
   const pBefore = cpToWinProb(mover === "w" ? prevCp : -prevCp);
   const pAfter = cpToWinProb(mover === "w" ? afterCp : -afterCp);
@@ -197,9 +220,15 @@ async function commitMove(moveObj, isUserMove, animate) {
   state.selected = null;
   state.markedSquares.clear();
 
+  const ply = state.viewIndex;
   const afterFen = beforeBoard.fen();
   const gen = state.generation;
   const pieceCode = applied.color + applied.piece;
+  const uci = `${applied.from}${applied.to}${applied.promotion || ""}`;
+
+  if (!state.isLive && isBookMove(beforeFen, uci, ply)) {
+    state.moveTags.set(ply, "Book");
+  }
 
   const finishTurn = async () => {
     render();
@@ -209,9 +238,16 @@ async function commitMove(moveObj, isUserMove, animate) {
     ]);
     if (gen !== state.generation) return;
     if (!state.isLive && beforeEval && afterEval) {
-      const uci = `${applied.from}${applied.to}${applied.promotion || ""}`;
-      const tag = classifyMove(applied.color, beforeEval.whiteCp, afterEval.whiteCp, beforeEval.bestUci, uci);
-      state.moveTags.set(state.viewIndex, tag);
+      const tag = classifyMove(
+        applied.color,
+        beforeEval.whiteCp,
+        afterEval.whiteCp,
+        beforeEval.bestUci,
+        uci,
+        beforeFen,
+        ply
+      );
+      state.moveTags.set(ply, tag);
       render();
     }
     if (isUserMove && !beforeBoard.isGameOver()) {
@@ -428,14 +464,22 @@ async function startGame(flipped, moves = [], isLive = true) {
       if (gen !== state.generation) return;
       const beforeFen = boardAtView(i).fen();
       const afterFen = boardAtView(i + 1).fen();
+      const m = state.history[i];
+      const uci = `${m.from}${m.to}${m.promotion || ""}`;
+      const ply = i + 1;
+
+      if (isBookMove(beforeFen, uci, ply)) {
+        state.moveTags.set(ply, "Book");
+        render();
+        continue;
+      }
+
       const [bEval, aEval] = await Promise.all([
         analyzePosition(beforeFen, gen),
         analyzePosition(afterFen, gen),
       ]);
-      const m = state.history[i];
       if (bEval && aEval) {
-        const uci = `${m.from}${m.to}${m.promotion || ""}`;
-        state.moveTags.set(i + 1, classifyMove(m.color, bEval.whiteCp, aEval.whiteCp, bEval.bestUci, uci));
+        state.moveTags.set(ply, classifyMove(m.color, bEval.whiteCp, aEval.whiteCp, bEval.bestUci, uci, beforeFen, ply));
       }
       render();
     }
@@ -498,3 +542,4 @@ document.getElementById("menu-btn").addEventListener("click", () => {
 });
 
 initEngine();
+loadOpeningBook();
