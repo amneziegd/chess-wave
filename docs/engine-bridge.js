@@ -1,5 +1,5 @@
 export class BrowserEngine {
-  constructor(workerUrl = "./stockfish-lite-single.js") {
+  constructor(workerUrl = "./stockfish-19.js") {
     this.worker = new Worker(workerUrl);
     this.ready = false;
     this.queue = Promise.resolve();
