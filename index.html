@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Live Chess</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main id="app">
+    <section id="picker" class="card">
+      <h1>Choose your side</h1>
+      <div class="row">
+        <button id="play-white" type="button">White</button>
+        <button id="play-black" type="button">Black</button>
+        <button id="toggle-pgn" type="button">Analyze</button>
+      </div>
+      <textarea id="pgn-input" class="hidden" placeholder="Paste PGN here (e.g. 1. e4 e5 2. Nf3 Nc6 ...)"></textarea>
+      <button id="run-pgn" class="hidden" type="button">Run Analysis</button>
+      <p id="pgn-error" class="error hidden"></p>
+    </section>
+
+    <section id="game-view" class="hidden">
+      <div class="board-layout">
+        <aside class="log-panel">
+          <div id="log-header">Moves</div>
+          <ul id="move-log"></ul>
+        </aside>
+
+        <div id="eval-bar" class="eval-bar hidden" aria-label="Evaluation bar">
+          <div id="eval-fill"></div>
+          <span id="eval-label">0.0</span>
+        </div>
+
+        <div class="board-col">
+          <div id="top-bar" class="player-bar"></div>
+          <div id="board-wrap" class="board-wrap">
+            <div id="board" class="board"></div>
+            <div id="drag-piece" class="floating-piece hidden"></div>
+            <div id="anim-piece" class="floating-piece hidden"></div>
+            <div id="end-overlay" class="end-overlay hidden">
+              <div id="end-text">Checkmate</div>
+              <button id="analyze-game-btn" type="button">Analyze Game</button>
+            </div>
+          </div>
+          <div id="bottom-bar" class="player-bar"></div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <span id="status">Ready</span>
+        <button id="bot-btn" type="button">Bot: OFF</button>
+        <button id="eval-btn" type="button">Eval Bar: OFF</button>
+        <button id="menu-btn" type="button">Main Menu</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
