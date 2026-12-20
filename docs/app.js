@@ -13,6 +13,8 @@ const PIECE_GLYPHS = {
   bp: "♟", bn: "♞", bb: "♝", br: "♜", bq: "♛", bk: "♚",
 };
 
+const PROMOTION_PIECES = ["q", "r", "b", "n"];
+
 const TAG_COLORS = {
   Book: "#a88b5a",
   Best: "#4ea8de",
@@ -32,6 +34,7 @@ const state = {
   botEnabled: false,
   showEval: false,
   selected: null,
+  pendingPromotion: null,
   rightClickStartSq: null,
   rightClickCancelled: false,
   dragOriginSq: null,
@@ -70,7 +73,31 @@ const el = {
   evalBar: document.getElementById("eval-bar"),
   evalFill: document.getElementById("eval-fill"),
   evalLabel: document.getElementById("eval-label"),
+  promoMenu: createPromotionMenu(),
 };
+
+function createPromotionMenu() {
+  const menu = document.createElement("div");
+  menu.id = "promo-menu";
+  menu.className = "hidden";
+  menu.style.position = "absolute";
+  menu.style.zIndex = "30";
+  menu.style.display = "flex";
+  menu.style.flexDirection = "column";
+  menu.style.background = "#f7f6f2";
+  menu.style.border = "2px solid #1f242d";
+  menu.style.borderRadius = "6px";
+  menu.style.overflow = "hidden";
+  menu.style.boxShadow = "0 8px 24px rgba(0, 0, 0, 0.45)";
+  return menu;
+}
+
+function attachPromotionMenu() {
+  const host = el.boardWrap || el.board.parentElement || document.body;
+  if (el.promoMenu.parentElement !== host) {
+    host.appendChild(el.promoMenu);
+  }
+}
 
 function initEngine() {
   try {
@@ -127,6 +154,76 @@ function posToSq(clientX, clientY) {
   const f = state.flipped ? 7 - col : col;
   const r = state.flipped ? row : 7 - row;
   return FILES[f] + RANKS[r];
+}
+
+function isPromotionMove(board, fromSq, toSq) {
+  const piece = board.get(fromSq);
+  if (!piece || piece.type !== "p") return false;
+  const targetRank = toSq[1];
+  if (targetRank !== "1" && targetRank !== "8") return false;
+  return board.moves({ square: fromSq, verbose: true }).some(
+    (m) => m.to === toSq && Boolean(m.promotion)
+  );
+}
+
+function hidePromotionMenu() {
+  state.pendingPromotion = null;
+  el.promoMenu.classList.add("hidden");
+  el.promoMenu.innerHTML = "";
+}
+
+function openPromotionMenu(board, fromSq, toSq, animate) {
+  attachPromotionMenu();
+  const piece = board.get(fromSq);
+  if (!piece) return;
+
+  const hostRect = (el.boardWrap || el.board.parentElement).getBoundingClientRect();
+  const boardRect = el.board.getBoundingClientRect();
+  const sqSize = boardRect.width / 8;
+  const { col } = sqToCoords(toSq);
+  const atTop = (piece.color === "w" && !state.flipped) || (piece.color === "b" && state.flipped);
+  const ordered = atTop ? PROMOTION_PIECES : [...PROMOTION_PIECES].reverse();
+
+  state.selected = null;
+  state.pendingPromotion = { from: fromSq, to: toSq, animate };
+
+  el.promoMenu.innerHTML = "";
+  el.promoMenu.style.width = `${sqSize}px`;
+  el.promoMenu.style.left = `${boardRect.left - hostRect.left + col * sqSize}px`;
+  el.promoMenu.style.top = `${boardRect.top - hostRect.top + (atTop ? 0 : sqSize * 4)}px`;
+
+  for (const promo of ordered) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.textContent = PIECE_GLYPHS[piece.color + promo];
+    btn.style.width = `${sqSize}px`;
+    btn.style.height = `${sqSize}px`;
+    btn.style.border = "none";
+    btn.style.borderBottom = "1px solid #b58863";
+    btn.style.background = "#f7f6f2";
+    btn.style.color = "#141619";
+    btn.style.fontSize = `${Math.max(20, Math.round(sqSize * 0.72))}px`;
+    btn.style.lineHeight = "1";
+    btn.style.cursor = "pointer";
+    btn.addEventListener("pointerenter", () => {
+      btn.style.background = "#dce9f8";
+    });
+    btn.addEventListener("pointerleave", () => {
+      btn.style.background = "#f7f6f2";
+    });
+    btn.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      const pending = state.pendingPromotion;
+      hidePromotionMenu();
+      if (!pending) return;
+      commitMove({ from: pending.from, to: pending.to, promotion: promo }, true, pending.animate);
+      render();
+    });
+    el.promoMenu.appendChild(btn);
+  }
+
+  el.promoMenu.classList.remove("hidden");
+  render();
 }
 
 function classifyMove(mover, prevCp, afterCp, bestUci, uci, beforeFen, ply) {
@@ -308,6 +405,7 @@ function render() {
     if (tag) li.style.color = TAG_COLORS[tag] || "#f3f4f6";
     if (idx + 1 === state.viewIndex) li.classList.add("active");
     li.addEventListener("click", () => {
+      hidePromotionMenu();
       state.viewIndex = idx + 1;
       state.selected = null;
       render();
@@ -332,6 +430,12 @@ function render() {
 el.board.addEventListener("contextmenu", (e) => e.preventDefault());
 
 el.board.addEventListener("mousedown", (e) => {
+  if (state.pendingPromotion) {
+    hidePromotionMenu();
+    render();
+    return;
+  }
+
   const sq = posToSq(e.clientX, e.clientY);
   if (!sq) return;
 
@@ -362,6 +466,10 @@ el.board.addEventListener("mousedown", (e) => {
   if (view.isGameOver()) return;
 
   if (state.selected && state.selected !== sq) {
+    if (isPromotionMove(view, state.selected, sq)) {
+      openPromotionMenu(view, state.selected, sq, true);
+      return;
+    }
     if (commitMove({ from: state.selected, to: sq, promotion: "q" }, true, true)) return;
   }
 
@@ -379,7 +487,7 @@ el.board.addEventListener("mousedown", (e) => {
 });
 
 window.addEventListener("mousemove", (e) => {
-  if (!state.dragOriginSq || !state.dragPressPos) return;
+  if (state.pendingPromotion || !state.dragOriginSq || !state.dragPressPos) return;
   const dist = Math.hypot(e.clientX - state.dragPressPos.x, e.clientY - state.dragPressPos.y);
   if (!state.dragging && dist < DRAG_THRESHOLD_PX) return;
 
@@ -421,10 +529,17 @@ window.addEventListener("mouseup", (e) => {
     state.dragging = false;
     el.dragPiece.classList.add("hidden");
 
-    if (wasDragging) {
+    if (wasDragging && !state.pendingPromotion) {
       const dest = posToSq(e.clientX, e.clientY);
-      if (dest && dest !== origin && commitMove({ from: origin, to: dest, promotion: "q" }, true, false)) {
-        return;
+      if (dest && dest !== origin) {
+        const view = boardAtView();
+        if (isPromotionMove(view, origin, dest)) {
+          openPromotionMenu(view, origin, dest, false);
+          return;
+        }
+        if (commitMove({ from: origin, to: dest, promotion: "q" }, true, false)) {
+          return;
+        }
       }
     }
     render();
@@ -433,6 +548,7 @@ window.addEventListener("mouseup", (e) => {
 
 async function startGame(flipped, moves = [], isLive = true) {
   clearTimeout(state.botTimer);
+  hidePromotionMenu();
   state.generation += 1;
   const gen = state.generation;
 
@@ -536,6 +652,7 @@ el.evalBtn.addEventListener("click", () => {
 
 document.getElementById("menu-btn").addEventListener("click", () => {
   clearTimeout(state.botTimer);
+  hidePromotionMenu();
   state.generation += 1;
   el.gameView.classList.add("hidden");
   el.picker.classList.remove("hidden");
